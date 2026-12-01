@@ -1,13 +1,19 @@
-#define BLYNK_TEMPLATE_ID "YOUR_BLYNK_TEMPLATE_ID"
+#if defined(__has_include) && __has_include("secrets.h")
+#include "secrets.h"
+#else
+#define BLYNK_TEMPLATE_ID   "YOUR_BLYNK_TEMPLATE_ID"
 #define BLYNK_TEMPLATE_NAME "YOUR_BLYNK_TEMPLATE_NAME"
-#define BLYNK_AUTH_TOKEN "YOUR_BLYNK_AUTH_TOKEN"
+#define BLYNK_AUTH_TOKEN    "YOUR_BLYNK_AUTH_TOKEN"
+#define WIFI_SSID           "YOUR_WIFI_SSID"
+#define WIFI_PASSWORD       "YOUR_WIFI_PASSWORD"
+#endif
 
 #include <ESP8266WiFi.h>
 #include <BlynkSimpleEsp8266.h>
 #include <SoftwareSerial.h>
 
-char ssid[] = "YOUR_WIFI_SSID";
-char pass[] = "YOUR_WIFI_PASSWORD";
+char ssid[] = WIFI_SSID;
+char pass[] = WIFI_PASSWORD;
 
 #define RX_PIN D1
 #define TX_PIN D2
@@ -19,7 +25,7 @@ char pass[] = "YOUR_WIFI_PASSWORD";
 
 // --- Alert settings ---
 #define ALERT_COOLDOWN_MS 5000UL  // 5 seconds between alerts
-#define MAX_REPEAT_ALERTS 50000       // max alerts per fire event
+#define MAX_REPEAT_ALERTS 50000   // max alerts per fire event
 
 SoftwareSerial arduinoSerial(RX_PIN, TX_PIN);
 
@@ -58,10 +64,12 @@ void loop() {
     int hIndex = data.indexOf("H:");
     int tIndex = data.indexOf("T:");
     int sIndex = data.indexOf("S:");
+    int hEnd   = (hIndex != -1) ? data.indexOf(" ", hIndex) : -1;
+    int tEnd   = (tIndex != -1) ? data.indexOf(" ", tIndex) : -1;
 
-    if (hIndex != -1 && tIndex != -1 && sIndex != -1) {
-      float hum   = data.substring(hIndex + 2, data.indexOf(" ", hIndex)).toFloat();
-      float temp  = data.substring(tIndex + 2, data.indexOf(" ", tIndex)).toFloat();
+    if (hIndex != -1 && tIndex != -1 && sIndex != -1 && hEnd != -1 && tEnd != -1) {
+      float hum   = data.substring(hIndex + 2, hEnd).toFloat();
+      float temp  = data.substring(tIndex + 2, tEnd).toFloat();
       int   smoke = data.substring(sIndex + 2).toInt();
 
       // Send to Blynk dashboard

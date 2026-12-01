@@ -1,0 +1,20 @@
+# Sensitive firmware configuration (copy secrets.example.h -> secrets.h locally)
+secrets.h
+
+# Arduino / ESP8266 / PlatformIO build outputs
+build/
+.pio/
+*.hex
+*.elf
+*.bin
+*.eep
+*.map
+*.o
+*.d
+
+# Logs, OS & IDE files
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
