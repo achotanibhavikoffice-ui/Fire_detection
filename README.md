@@ -1,5 +1,7 @@
 # 🔥 IoT-Based Indoor Fire Detection and Alert System
 
+[![Firmware Compilation CI](https://github.com/achotanibhavikoffice-ui/Fire_detection/actions/workflows/ci.yml/badge.svg)](https://github.com/achotanibhavikoffice-ui/Fire_detection/actions/workflows/ci.yml)
+
 A real-time fire detection and alert system built using **Arduino Uno** and **NodeMCU ESP8266**, combining multi-sensor hazard detection with local hardware alarms and remote smartphone notifications via the **Blynk IoT platform**.
 
 ---
@@ -24,6 +26,7 @@ Local safety functions remain fully operational even if Wi-Fi connectivity is lo
 - 📶 **Wi-Fi connectivity** via NodeMCU ESP8266 (2.4 GHz, 802.11 b/g/n)
 - ⚡ **Sub-2-second alert latency** from hazard detection to smartphone notification
 - 🛡️ **Fail-safe design** — local alerts work independently of network status
+- 🔐 **Credential separation** — Wi-Fi & Blynk tokens live in a git-ignored `secrets.h` (template in `secrets.example.h`)
 - 💰 **Low-cost build** — total hardware cost of approximately ₹1,060
 - 📊 **Live dashboard** — real-time gauges for smoke, temperature, and humidity in the Blynk app
 
@@ -31,28 +34,32 @@ Local safety functions remain fully operational even if Wi-Fi connectivity is lo
 
 ## 🏗️ System Architecture
 
-MQ2 Sensor ──┐
-├──> Arduino Uno ──> Threshold Check ──> Buzzer + LED (local alert)
-DHT11 Sensor ┘                        │
-▼
-SoftwareSerial (5V→3.3V divider)
-│
-▼
-NodeMCU ESP8266 (Wi-Fi)
-│
-▼
-Blynk Cloud Platform
-│
-▼
-Smartphone Push Notification
+*(See [ARCHITECTURE.md](ARCHITECTURE.md) for full protocol & pinout documentation.)*
+
+```mermaid
+flowchart LR
+    MQ2[MQ2 Gas/Smoke<br/>Pin A0] --> UNO[Arduino Uno<br/>Threshold Engine]
+    DHT[DHT11 Temp/Hum<br/>Pin D4] --> UNO
+    UNO --> ALARM[Buzzer D8 + Alert LED D7<br/>Status LED D6]
+    UNO -->|SoftwareSerial 9600 baud<br/>D3 TX → 1kΩ/2kΩ → D1 RX| ESP[NodeMCU ESP8266]
+    ESP -->|Wi-Fi 2.4 GHz| BLYNK[Blynk Cloud<br/>V1 / V2 / V3 + fire_alert]
+    BLYNK --> APP[Smartphone Push Alert & Gauges]
+```
 
 **Data flow:**
 1. MQ2 and DHT11 sample the environment continuously.
-2. Arduino Uno reads sensor values every 500 ms.
-3. Readings are evaluated against configured smoke/gas and temperature thresholds.
-4. On breach: buzzer and LED activate immediately, and alert data is sent to the NodeMCU over `SoftwareSerial`.
-5. NodeMCU parses the data and pushes sensor values + alert status to the Blynk cloud.
-6. The user's smartphone receives a push notification and live sensor readings.
+2. Arduino Uno reads sensor values every 2 seconds (`delay(2000)` in `arduino.ino`).
+3. Readings are evaluated against configured humidity (`≥ 70%`), temperature (`≥ 30 °C`), and smoke (`≥ 125 ADC`) thresholds.
+4. On breach: buzzer and alert LED activate immediately, and formatted telemetry (`H:<hum> T:<temp> S:<smoke>`) is streamed to the NodeMCU over `SoftwareSerial`.
+5. NodeMCU parses the telemetry frame, publishes live values to Blynk virtual pins (`V1`, `V2`, `V3`), and dispatches a `fire_alert` push event with cooldown throttling.
+
+---
+
+## 📸 Hardware Prototype & Blynk Dashboard
+
+| Breadboard Circuit | Active Hardware Prototype | Blynk Live Dashboard |
+|---|---|---|
+| ![Circuit Setup](./Circuit.jpeg) | ![Circuit Working](./Circuit%20Working.jpeg) | ![Blynk App Dashboard](./Blynk.jpeg) |
 
 ---
 
@@ -65,7 +72,7 @@ Smartphone Push Notification
 | MQ2 Gas Sensor | Analog + digital output, 5V | 1 |
 | DHT11 Sensor | Temp: 0–50 °C, Humidity: 20–90% RH | 1 |
 | Piezoelectric Buzzer | 5V active buzzer | 1 |
-| Red LED | 5 mm, 2V forward voltage | 2 |
+| LEDs (Status & Alert) | 5 mm, 2V forward voltage | 2 |
 | Resistors | 220 Ω (LED/Buzzer), 10 kΩ (DHT11 pull-up), 1 kΩ + 2 kΩ (voltage divider) | — |
 | Jumper Wires | Male-to-male, male-to-female | 30+ |
 | Breadboard | 830-point solderless | 1 |
@@ -78,26 +85,29 @@ Smartphone Push Notification
 ## 💻 Software Requirements
 
 - [Arduino IDE 2.x](https://www.arduino.cc/en/software)
-- ESP8266 board package (via Arduino Boards Manager)
+- ESP8266 board package (`esp8266:esp8266` via Arduino Boards Manager)
 - [Blynk Library](https://github.com/blynkkk/blynk-library) (v1.x)
-- [Adafruit DHT Sensor Library](https://github.com/adafruit/DHT-sensor-library)
-- SoftwareSerial library (bundled with Arduino IDE)
+- [Adafruit DHT Sensor Library](https://github.com/adafruit/DHT-sensor-library) + Adafruit Unified Sensor
+- SoftwareSerial library (bundled with Arduino IDE / ESP8266 core)
 - Blynk mobile app (Android/iOS)
 
 ---
 
 ## 🔌 Circuit Connections
 
-| Component | Arduino Pin |
-|---|---|
-| MQ2 AOUT | A0 |
-| DHT11 Data | D7 (via 10 kΩ pull-up) |
-| Buzzer | D8 (via 220 Ω resistor) |
-| Red LED | D9 (via 220 Ω resistor) |
-| NodeMCU RX | D10 (Arduino TX) |
-| NodeMCU TX | D11 (Arduino RX) |
+Verified directly against [`arduino.ino`](./arduino.ino) and [`nodemcu.ino`](./nodemcu.ino):
 
-> ⚠️ **Note:** The Arduino operates at 5V logic while the NodeMCU GPIOs are 3.3V-tolerant. A resistor voltage divider (1 kΩ / 2 kΩ) must be used on the Arduino TX line to protect the NodeMCU RX pin.
+| Component | Arduino Uno Pin | NodeMCU ESP8266 Pin |
+|---|---|---|
+| MQ2 `AOUT` | `A0` | — |
+| DHT11 Data | `D4` (via 10 kΩ pull-up) | — |
+| Status LED (System Online) | `D6` (via 220 Ω resistor) | — |
+| Alert LED (Blinks with Alarm) | `D7` (via 220 Ω resistor) | — |
+| Buzzer | `D8` (via 220 Ω resistor) | — |
+| UART Link (Arduino TX → NodeMCU RX) | `D3` (TX) | `D1` (RX, via 1 kΩ / 2 kΩ divider) |
+| UART Link (NodeMCU TX → Arduino RX) | `D2` (RX) | `D2` (TX) |
+
+> ⚠️ **Note:** The Arduino operates at 5V logic while the NodeMCU GPIOs are 3.3V-tolerant. A resistor voltage divider (1 kΩ / 2 kΩ) must be used on the Arduino TX (`D3`) line to protect the NodeMCU RX (`D1`) pin.
 
 ---
 
@@ -105,30 +115,31 @@ Smartphone Push Notification
 
 ### 1. Clone the repository
 ```bash
-git clone https://github.com/<your-username>/iot-fire-detection-system.git
-cd iot-fire-detection-system
+git clone https://github.com/achotanibhavikoffice-ui/Fire_detection.git
+cd Fire_detection
 ```
 
 ### 2. Set up Blynk
 1. Create a new template on the [Blynk web console](https://blynk.cloud).
 2. Note down your `BLYNK_TEMPLATE_ID`, `BLYNK_TEMPLATE_NAME`, and `BLYNK_AUTH_TOKEN`.
-3. Add virtual pins for humidity (V1), temperature (V2), and smoke (V3), and configure a datastream event named `fire_alert` for push notifications.
+3. Add virtual pins for humidity (`V1`), temperature (`V2`), and smoke (`V3`), and configure a datastream event named `fire_alert` for push notifications.
 
 ### 3. Configure and upload the Arduino firmware
-Open `arduino/fire_detection.ino` in the Arduino IDE, verify pin assignments and thresholds, then upload to the Arduino Uno.
+Open [`arduino.ino`](./arduino.ino) in the Arduino IDE, verify pin assignments and thresholds, and upload to the Arduino Uno.
 
-### 4. Configure and upload the NodeMCU firmware
-Open `nodemcu/blynk_gateway.ino`, replace the following with your credentials, then upload to the NodeMCU ESP8266:
+### 4. Configure secrets and upload the NodeMCU firmware
+Copy [`secrets.example.h`](./secrets.example.h) to `secrets.h` (which is git-ignored) and fill in your own credentials:
 ```cpp
-#define BLYNK_TEMPLATE_ID   "YOUR_TEMPLATE_ID"
-#define BLYNK_TEMPLATE_NAME "YOUR_TEMPLATE_NAME"
-#define BLYNK_AUTH_TOKEN    "YOUR_AUTH_TOKEN"
-char ssid[] = "YOUR_WIFI_SSID";
-char pass[] = "YOUR_WIFI_PASSWORD";
+#define BLYNK_TEMPLATE_ID   "YOUR_BLYNK_TEMPLATE_ID"
+#define BLYNK_TEMPLATE_NAME "YOUR_BLYNK_TEMPLATE_NAME"
+#define BLYNK_AUTH_TOKEN    "YOUR_BLYNK_AUTH_TOKEN"
+#define WIFI_SSID           "YOUR_WIFI_SSID"
+#define WIFI_PASSWORD       "YOUR_WIFI_PASSWORD"
 ```
+Then open [`nodemcu.ino`](./nodemcu.ino) in the Arduino IDE and upload to the NodeMCU ESP8266.
 
 ### 5. Power up and test
-Allow the MQ2 sensor ~30 seconds to warm up on each power cycle. Monitor output via Serial Monitor (9600 / 115200 baud) and confirm live data on the Blynk dashboard.
+Allow the MQ2 sensor ~30 seconds to warm up on each power cycle. Monitor output via Serial Monitor (`9600` baud on Arduino / `115200` baud on NodeMCU) and confirm live data on the Blynk dashboard.
 
 ---
 
@@ -162,8 +173,6 @@ Allow the MQ2 sensor ~30 seconds to warm up on each power cycle. Monitor output 
 
 ---
 
----
-
 ## 📚 References
 
 1. A. Abas et al., "IoT-Based Fire Detection System using MQ2 Sensor and ESP8266," *IJACSA*, vol. 11, no. 3, 2020.
@@ -177,8 +186,8 @@ Allow the MQ2 sensor ~30 seconds to warm up on each power cycle. Monitor output 
 
 ## 👤 Author
 
-**Bhavik**
-Semester 6, Information Technology, Thadomal Shahani Engineering College, University of Mumbai
+**Bhavik Achotani**
+Department of Information Technology, Thadomal Shahani Engineering College, University of Mumbai
 
 ## 📄 License
 
